@@ -1,4 +1,5 @@
-Copyright (c) 2017-2018 Indrek Juhkam
+Copyright (c) 2017-2025 Indrek Juhkam
+Copyright (c) 2026 Paul Grau
 
 MIT License
 
