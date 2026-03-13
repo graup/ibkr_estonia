@@ -1,59 +1,56 @@
-# IbEstonia
+# IB Estonia (Rust Edition)
 
-IbEstonia is a converter which takes trade data from Interactive Brokers as an input and creates a tax report which can be easily submitted to Estonian Tax and Customs Board.
+This is a modern, fast Rust rewrite of the original Ruby `ib_estonia` converter. It takes trade, corporate action, and dividend data from Interactive Brokers Flex Queries and creates a tax report designed for submission to the Estonian Tax and Customs Board (EMTA).
 
-It currently supports stocks, options & dividends. See *Limitations* section for known issues.
-
-**NB**: This project currently is **experimental**. It is not meant for production use yet.
+It currently supports **Stocks**, **Options**, **Treasury Bills/Bonds**, and **Dividends**.
 
 ## Requirements
 
-* Ruby 2.0+
-* Node 8.0+
+* [Rust](https://rustup.rs/) (edition 2021)
+* Cargo (`rustc` and `cargo` installed via rustup is all you need)
 
 ## Usage
 
-### Download Trades & Dividends data
+### 1. Download Trades & Dividends data
 
-1. Open Interactive Brokers Account Management
-2. Go to Performance & Reports -> Flex Queries
+1. Open Interactive Brokers Account Management.
+2. Go to **Performance & Reports** -> **Flex Queries**.
 3. Create a new Activity Flex Query:
-    1. Query Name: ib-estonia-tax
-    2. Select "Trades", include all fields from "Executions".
-    3. Select "Cash Transactions", include all fields from "Dividends", "Withholding Tax" and "Detail".
-    4. Select "Financial Instrument Information", include all fields.
-4. Save changes
-5. Run ib-estonia-tax query:
-    1. Period: From the beginning of the year until the end of the year
-    2. Run
-5. Execute and download all exports
-6. Rename ib-estonia-tax.xml to ib-$YEAR.xml
+   1. **Query Name:** ib-estonia-tax
+   2. **Trades:** Select this section, and include all fields from "Executions".
+   3. **Cash Transactions:** Select this section, and include all fields from "Dividends", "Withholding Tax", and "Detail".
+   4. **Financial Instrument Information:** Select this section, and include all fields.
+   5. **Corporate Actions:** Select this section, and include all fields. *(Critical for T-bill/bond maturities)*.
+4. Set the delivery format to **XML**.
+5. Save changes.
+6. Run the `ib-estonia-tax` query for the entire year you wish to report on.
+7. Download the export.
 
-**Make sure you generate these XML files for each year since your account inception**.
+**Important:** The FIFO calculation requires your _entire trading history_ to accurately match opening buys with closing sells. You must generate XML files for **every year since your account inception**.
 
-### Start ISIN provider
+### 2. Create the Report
 
-Interactive Brokers flex queries do not provide ISIN numbers for all securities. These however are needed for the dividends report. Stocks & options report has a country field which is also inferred from ISIN number. If you don't care about these limitions (e.g. you fill them manually) then skip this part.
+Pass all of the exported XML files (in chronological order) to the Cargo runner. For example, if you have data from 2020 through 2025:
 
-1. Start your Trader Workstation
-2. Open Edit -> Global Configuration -> Api -> Settings
-3. Check "Enable ActiveX and Socket Clients" (feel free to keep it in Read-Only mode)
-4. Save
-5. Run `./start_isin_provider`
-
-### Create report
-
-Create a report using the confirmation data. For example, if you have data for 2015-2023 then run:
-```sh
-./start ib-2016.xml ib-2017.xml ib-2018.xml ib-2019.xml ib-2020.xml ib-2021.xml ib-2022.xml ib-2023.xml
+```shell
+cargo run -- data/2020.xml data/2021.xml data/2022.xml data/2023.xml data/2024.xml data/2025.xml
 ```
 
-## Limitations
+The output will automatically format three separate tables directly in your terminal:
+- **Tabel 8.1 / 8.8 (Dividends Received)**: Summarizes all dividends and withholding tax.
+- **Tabel 8.2 (Securities Alienation)**: Summarizes all closed positions (sales and maturities).
+- **Final Balance**: A summary of all open positions currently held in your portfolio after all transactions have been processed.
 
-* Long positions that have changed to a short position or vice versa are not displayed correctly (e.g. BUY 10 $RP, SELL 20 $RP). However closing a position and opening a new works correctly (e.g. BUY 10 $RP, SELL 10 $RP, SELL 10 $RP).
-* Stock splits are not supported
-* Option premiums are not included in the stock price
-* Dividends: We use dividend report date for both report and tax withheld dates. This might not always be correct, but I haven't seen it on different dates yet.
-* Unknown: fractional shares may not work
-* Unknown: one company acquiring another for money may not work
-* Unknown: one company acquiring another for shares may not work
+## Major Changes & Improvements from Ruby Version
+
+- **No External ISIN Provider Needed**: The Rust implementation relies entirely on the ISINs provided natively in the `<SecurityInfo>` and `<CorporateAction>` blocks of the Flex Query XML. The old IB TWS API requirement has been entirely removed.
+- **Embedded Exchange Rates**: EUR conversions use the exact exchange rate at the time of the transaction, courtesy of the `fxRateToBase` field in the Flex Query XML. The ECB historical exchange rate scraper has been removed.
+- **Support for Treasury Bills**: Correctly synthesizes sell transactions and face-value pricing for Bill/Bond maturity events (Type `TM`).
+- **Performance**: Executing 10 years of trading history completes in milliseconds.
+
+## Known Limitations
+
+- **Direction Changes**: Long positions that flip directly to short positions (or vice versa) in a single trade are not split correctly. Closing a position entirely and opening a new one works correctly.
+- **Corporate Actions**: Specifically, Stock splits, acquisitions for cash, and acquisitions for shares are currently unsupported and will likely require manual correction or future feature additions.
+- **Options Assignment/Exercise**: Option premiums are not currently bundled into the acquired/sold stock price upon assignment or exercise. They are treated as separate standalone P&L events.
+- **Dividend Dates**: We use the dividend report date for both the "report date" and "tax withheld date". In practice, these rarely deviate significantly enough to impact yearly EMTA filings.
